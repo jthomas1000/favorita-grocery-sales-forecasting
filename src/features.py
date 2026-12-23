@@ -62,6 +62,15 @@ def add_promo_roll7(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
+def check_unique_columns(feat_cols: list[str]) -> None:
+    """Raise if a feature is listed twice. pandas would silently duplicate the
+    column, making a "new" feature set identical to the one it is compared with.
+    """
+    repeated = sorted({c for c in feat_cols if feat_cols.count(c) > 1})
+    if repeated:
+        raise ValueError(f"Duplicate feature columns: {repeated}")
+
+
 def create_sequences(X: np.ndarray, y: np.ndarray, sequence_length: int):
     """Slide a fixed-length window over (X, y) to build LSTM training
     sequences: each window of `sequence_length` rows predicts the target

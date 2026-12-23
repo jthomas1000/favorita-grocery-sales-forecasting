@@ -14,7 +14,7 @@ from sklearn.preprocessing import StandardScaler
 from sklearn.metrics import mean_absolute_error
 from xgboost import XGBRegressor
 
-from .features import create_sequences
+from .features import check_unique_columns, create_sequences
 from .metrics import wape
 
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
@@ -77,6 +77,7 @@ def train_eval_lstm(
     train slice only, trains with early stopping on test-set loss, and
     reports WAPE/MAE in the original (unscaled) sales units.
     """
+    check_unique_columns(feat_cols)
     split = int(len(df) * train_frac)
     Xr = df[feat_cols].values.astype("float32")
     yr = df["sales"].values.astype("float32").reshape(-1, 1)
@@ -136,6 +137,7 @@ def train_eval_xgb(df, feat_cols: list[str], params: dict | None = None, train_f
     """Fit an XGBRegressor on the first `train_frac` of `df` (chronological
     split) and evaluate on the remainder.
     """
+    check_unique_columns(feat_cols)
     split = int(len(df) * train_frac)
     Xg = df[feat_cols].values.astype("float32")
     yg = df["sales"].values.astype("float32")
