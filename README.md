@@ -14,9 +14,9 @@ Those results are included below rather than left out.
 ## Output screenshots
 
 Captured from a full run of `notebook.ipynb` on September 27, 2026, with the
-data loaded from a local copy of the competition files. LSTM training isn't
-bit-for-bit deterministic on CPU, so the LSTM numbers move a little from run
-to run; the tables below are from earlier runs.
+data loaded from a local copy of the competition files. The result tables below
+are from the same run. LSTM training isn't bit-for-bit deterministic on CPU, so
+the LSTM numbers move a little from run to run.
 
 **Exploratory view of the top-volume series**
 
@@ -44,90 +44,83 @@ to run; the tables below are from earlier runs.
 
 | Model | WAPE | Note |
 |---|---|---|
-| Naive: predict yesterday's sales | n/a | baseline reference |
-| Naive: predict same weekday last week | n/a | baseline reference |
-| Untuned sliding-window LSTM | 16.46% | reasonable but hand-set hyperparameters |
-| + Optuna tuning (15 trials, seeded) | improves over untuned | search: seq length, hidden size, depth, dropout, LR |
-| + transactions/promo covariates (both at once) | 15.40% | worse than the holiday fix alone below |
-| + corrected holiday flag + earthquake dummy | 13.85% | national+regional+local, transfer-aware; see Findings |
-| XGBoost, same feature set | competitive with LSTM | ~10x cheaper to train |
+| Naive: predict yesterday's sales | 26.32% | baseline reference |
+| Naive: predict same weekday last week | 17.40% | baseline reference |
+| Untuned sliding-window LSTM | 16.42% | hand-set hyperparameters |
+| + Optuna tuning (15 trials, seeded) | 15.37% | search: seq length, hidden size, depth, dropout, LR |
+| + transactions/promo covariates | 16.06% | worse than without them |
+| + corrected holiday flag + earthquake dummy | 15.34% | includes the covariates above; see the correction below |
+| + second Fourier harmonic | 14.88% | best LSTM |
+| XGBoost, Optuna-tuned, same features | **13.22%** | also much cheaper to train |
 
 **Pooled across 6 top-volume series (one XGBoost model, store/family as categorical features)**
 
 | Setup | Mean WAPE (per-series) | Overall WAPE |
 |---|---|---|
-| Independent per-series XGBoost, plain features | 13.21% | n/a |
-| Pooled XGBoost, plain features | **12.50%** | n/a |
-| Independent per-series XGBoost, "winning" single-series features | 13.42% | n/a |
-| Pooled XGBoost, "winning" single-series features | 12.68% | 12.78% |
-| Pooled, walk-forward backtest (5 expanding folds) | 12.64% (std 1.39) | n/a |
-| Pooled, Optuna-tuned (30 trials, seeded) | n/a | **12.43%** |
+| Independent per-series XGBoost, plain features | 13.45% | n/a |
+| Pooled XGBoost, plain features | **12.40%** | 12.49% |
+| Independent per-series XGBoost, extended features | 13.20% | n/a |
+| Pooled XGBoost, extended features | 12.71% | 12.82% |
+| Pooled, extended, walk-forward backtest (5 expanding folds) | 12.55% (std 1.30) | n/a |
+| Pooled, extended, Optuna-tuned (30 trials, seeded) | n/a | 12.40% |
+
+"Extended" adds the corrected holiday flag, earthquake dummy, transactions
+and promo features to the plain set.
 
 **Ensembling (LSTM + XGBoost, single series), fit on the first half of the test period and scored on the second half**
 
-| Method | 2nd-half WAPE |
-|---|---|
-| Naive 50/50 average | **10.70%** |
-| Grid-searched blend weight (XGB weight = 0.65) | 10.87% (14.50% on the fit half) |
-| Linear stacker | 10.74% |
+| Method | This run | Mean over 10 LSTM seeds | Std | Times best |
+|---|---|---|---|---|
+| Naive 50/50 average | 11.41% | 11.50% | 0.20 | 1 of 10 |
+| Grid-searched blend weight | 11.33% | 11.38% | 0.08 | 3 of 10 |
+| Linear stacker | 11.21% | 11.38% | 0.27 | 6 of 10 |
 
-The table above is a single run. Re-training the LSTM with 10 different
-seeds (same data, same XGBoost model, notebook Section 17b) and re-scoring
-all three methods each time gives a different picture:
+## Correction: the covariate ablation
 
-| Method | Mean 2nd-half WAPE (10 seeds) | Std | Times best |
-|---|---|---|---|
-| Naive 50/50 average | 11.50% | 0.20 | 1 of 10 |
-| Grid-searched blend weight | 11.38% | 0.08 | 3 of 10 |
-| Linear stacker | 11.38% | 0.27 | 6 of 10 |
+Until December 2026 the ablation in notebook Section 10 compared a feature set
+with itself. Its "holiday fix only" variant already contained the transactions
+and promo features, so the other variants only added duplicate columns. The
+notebook now starts from the base features, and the training functions reject
+duplicate columns. **Sections 9 to 12, 17 and 17b need a rerun:** the
+holiday-fix, harmonic, tuned XGBoost and ensemble numbers above come from the old
+feature set. The pooled results don't use the ablation and are unaffected.
 
 ## Key findings
 
-**Pooling is the single biggest lever here.** One XGBoost model trained
-across all 6 series with store/family as categorical features beat 6
-independently-tuned models by about 0.7 points of WAPE (12.50% vs
-13.21%), with no extra feature engineering. That's a bigger gain than
-most of the feature engineering below produced.
+**Pooling is the biggest gain that held up.** One XGBoost model trained
+across all 6 series beat 6 separate models with the same settings by about one
+point of WAPE (12.40% vs 13.45%), with no extra feature engineering.
 
-**The "winning" single-series feature set didn't transfer to pooling.**
-Fixing the holiday flag and adding an earthquake dummy clearly helped one
-series (13.85% vs 15.40% with the naive covariate set). Rebuilding that
-same feature set for all 6 pooled series and refitting the pooled model
-made things slightly worse (12.68% vs 12.50% for the plain feature set).
-The likely reason: a feature engineered and validated against one
-series' quirks doesn't necessarily generalize once a model has to fit
-six series at once. It's easy to overfit a "fix" to the series you're
-staring at.
+**The extended feature set didn't transfer to pooling.** It slightly helped
+the separate models (13.20% vs 13.45%) but made the pooled model slightly worse
+(12.71% vs 12.40%).
 
-**Walk-forward backtesting mostly held up the single-split numbers.**
-The pooled model's 12.78% single-split WAPE landed at 12.64% (std 1.39)
-across 5 expanding-window folds, so the headline number wasn't just a
-lucky split.
+**The holiday fix is unproven.** The LSTM with the corrected holiday flag and
+earthquake dummy scored 15.34%, against 15.37% for the tuned LSTM without them.
+Across 10 seeds the best LSTM setup ranged from 14.69% to 15.95%, so a gap that
+small means nothing.
 
-**Optuna tuning gave a small, real edge on the pooled model** (12.78% to
-12.43%). Smaller than the pooling effect, and not free: it cost 30
-additional model fits.
+**Walk-forward backtesting mostly held up the single-split numbers.** The
+pooled model's 12.71% per-series average compares with 12.55% (std 1.30) across
+5 expanding-window folds, so the headline number wasn't just a lucky split.
 
-**No ensembling method reliably wins; the ranking depends on the LSTM
-run.** In the original run a plain 50/50 average edged out both a
-grid-searched blend weight and a linear stacker on the held-out second
-half of the test period (10.70% vs 10.87% and 10.74%). Re-training the
-LSTM with 10 seeds and re-scoring each time reversed that: the stacker
-was best 6 times, the grid-searched weight 3 times, and the 50/50
-average only once, with the two fitted methods about 0.1 points better
-on average. All three sit within a few tenths of a point of each other,
-which is smaller than the seed-to-seed swing, so the honest conclusion
-is that the choice of blend barely matters here, and a single run isn't
-enough to pick one. The grid-searched weight is the most stable of the
-three (std 0.08).
+**No ensembling method reliably wins; the ranking depends on the LSTM run.**
+An earlier single run favored the plain 50/50 average. Re-training the LSTM with
+10 seeds showed it was best only once. All three methods sit within a few tenths
+of a point, so the choice barely matters here.
 
-**Adding covariates isn't free.** `transactions_lag1` and `promo_roll7`
-together made the single-series LSTM worse, not better, before the
-holiday flag was fixed. More features only help if they're not
-competing with a broken feature that's still in the model.
+## Limitations
+
+- **Scores are somewhat optimistic.** Early stopping and Optuna tuning both used
+  the same test period the models are scored on, including inside the backtest
+  folds. A separate validation period would fix this.
+- **Forecasts are one day ahead.** Features include yesterday's actual sales, so
+  this is not yet a 16-day forecast like the Kaggle competition asks for.
 
 ## What I'd try next
 
+- Rerun the corrected ablation, and add a validation period separate from the
+  test period.
 - Feature-select per pooled model instead of assuming the single-series
   winning set transfers. Ablate `is_holiday_v2`/`earthquake_shock`
   specifically in the pooled setting rather than carrying them over
